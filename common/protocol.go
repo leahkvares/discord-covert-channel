@@ -1,5 +1,87 @@
 package common
 
+/* 
+this file will contain everything that we need to make a transmission, AKA start/end/synchronization and converting a transmission
+from the bits (features) to the character those bits represent and then into a complete message of words
+*/
+
+
+
+
+// codec.go — the character <-> bits conversion. Pure logic, no Discord here,
+// so it can be unit-tested in isolation (round-trip: char -> bits -> char).
+//
+// Design decisions (agreed):
+//   - 7 bits per character. Standard ASCII is 0x00..0x7F, so 7 bits is exactly
+//     enough and lets us drop the "link embed" feature.
+//   - Bit order is MSB-first, matching the worked example:
+//         user mention = bit 0 (most significant) ... thread = bit 6 (least).
+//         0100 0001 = 0x41 = 'A'
+//     (With "link embed" removed we now have 7 features for 7 bits; keep the
+//      same high-to-low ordering.)
+//
+// Planned contents (no code yet — placeholders):
+//   - ByteToBits(b byte) [7]bool   // MSB-first; panics/masks above 0x7F
+//   - BitsToByte(bits [7]bool) byte
+//   - A couple of helpers to turn a whole string into a slice of [7]bool
+//     frames and back, used by Alice (encode) and Bob (decode).
+
+/*
+(For encoding)
+Splits one character's byte into 7 bits (that will be used by Alice/sender to map to Discord message features).
+*/
+func ByteToBits(b byte) [7]bool {
+	var bits [7]bool
+	for i := 0; i < 7; i++ {
+		bits[i] = (b>>uint(6-i))&1 == 1
+	}
+	return bits
+}
+
+/*
+(For decoding)
+Turns the 7 bits that Bob/receiver gets from a message's features into the equivalent character byte.
+*/
+func BitsToByte(bits [7]bool) byte {
+	var b byte
+	for i := 0; i < 7; i++ {
+		if bits[i] {
+			b |= 1 << uint(6-i)
+		}
+	}
+	return b
+}
+
+/*
+(For encoding)
+Turns plaintext from sender into one 7-bit group per character to send.
+*/
+func StringToBits(s string) [][7]bool {
+	out := make([][7]bool, len(s))
+	for i := 0; i < len(s); i++ {
+		out[i] = ByteToBits(s[i])
+	}
+	return out
+}
+
+/*
+(For decoding)
+Joins the 7-bit groups the receiver gets from messages into plaintext
+*/
+func BitsToString(bits [][7]bool) string {
+	b := make([]byte, len(bits))
+	for i, bb := range bits {
+		b[i] = BitsToByte(bb)
+	}
+	return string(b)
+}
+
+func GenerateDiscordMessage() {
+	// return an array of all the options alice needs to send a message. bot.go in alice loops over this array, 
+	// adds each thing to the discord message (logic in alice includes whether the thing can be done on send or
+	// message needs to be edited after send)
+}
+
 // protocol.go — framing: how Bob tells where a transmission starts and ends
 // amid unrelated chatter, and how the two bots stay in sync.
 //
