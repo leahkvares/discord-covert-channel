@@ -1,216 +1,286 @@
 package bot
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log"
-	"time"
+	"math/rand/v2"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
-	"strings"
+	"time"
 
 	"common"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-var debug bool = true
+var debug = true
 
-type SendContext struct {
-	ChannelID   string
-	MentionUser string // user ID to mention when Mention is set
-	MentionRole string // role ID to mention when MentionRole is set
-	ReplyToID   string // message ID to reply to when Reply is set
+// Delay between messages to avoid rate limiting
+const sendDelay = time.Second
+
+// Random text for Discord messages
+var fillers = []string{
+	"lol", "ok", "yeah", "fr", "true", "same", "lmao", "nice",
+	"wait what", "haha", "real", "bruh", "idk", "maybe", "sure",
 }
 
-func checkNilErr(e error) {
-	if e != nil {
-		log.Fatal("Error message")
-	}
+// Discord command for sending secret messages
+var sendCommand = &discordgo.ApplicationCommand{
+	Name:        "send-message",
+	Description: "Send a secret message to Bob",
+	Options: []*discordgo.ApplicationCommandOption{{
+		Type:        discordgo.ApplicationCommandOptionString,
+		Name:        "message",
+		Description: "The secret message to send",
+		Required:    true,
+		MaxLength:   common.MaxPayload,
+	}},
 }
 
+// Prevent multiple transmissions at the same time
+var sending sync.Mutex
+
+// Image used when the attachment bit is enabled
+var attachmentPNG = makeAttachmentImage()
+
+// Start Alice and wait for commands
 func Run() {
+	token := requireEnv("ALICE_TOKEN")
+	guildID := os.Getenv("GUILD_ID")
 
-	token := os.Getenv("ALICE_TOKEN")
-	GuildID := os.Getenv("GUILD_ID")
-
-	// create a session
-	discord, err := discordgo.New("Bot " + token)
-	checkNilErr(err)
-
-	// slash command registration
-	commands := []*discordgo.ApplicationCommand{
-		{
-			Name: "send-message",
-			Description: "send a message to Bob as Alice",
-			Options: []*discordgo.ApplicationCommandOption{
-				{
-					Type:        discordgo.ApplicationCommandOptionString,
-					Name:        "message",
-					Description: "the secret message to encode and send",
-					Required:    true,
-				},
-			},
-		},
+	s, err := discordgo.New("Bot " + token)
+	if err != nil {
+		log.Fatal("Failed to create Discord session:", err)
 	}
 
-	// add a event handler
-	discord.AddHandler(messageCreate)
-	discord.AddHandler(sendMessage)
+	s.Identify.Intents = discordgo.IntentsGuilds
+	s.AddHandler(onInteraction)
 
-	// open session
-	discord.Open()
-	defer discord.Close() // close session, after function termination
+	if err := s.Open(); err != nil {
+		log.Fatal("Failed to connect to Discord:", err)
+	}
+	defer s.Close()
 
-	fmt.Println("Registering commands")
-	// registeredCommands := make([]*discordgo.ApplicationCommand, len(commands))
-	for _, cmd := range commands {
-		_, err := discord.ApplicationCommandCreate(discord.State.User.ID, GuildID, cmd)
-		checkNilErr(err)
+	// Register the slash command
+	_, err = s.ApplicationCommandCreate(s.State.User.ID, guildID, sendCommand)
+	if err != nil {
+		log.Fatal("Failed to register command:", err)
 	}
 
-	// keep bot running untill there is NO os interruption (ctrl + C)
-	fmt.Println("Bot running....")
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM, os.Interrupt)
-	<-c
+	log.Println("Alice is running. Press Ctrl+C to stop.")
 
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
 }
 
-func messageCreate(s *discordgo.Session, m *discordgo.MessageCreate) {
-	// Ignore all messages created by the bot itself
-	if m.Author.ID == s.State.User.ID {
+// Called when someone uses /send-message
+func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if i.Type != discordgo.InteractionApplicationCommand {
 		return
 	}
 
-	// If the message is "ping" reply with "Pong!"
-	if m.Content == "speak to me" {
-		s.ChannelMessageSend(m.ChannelID, "ok")
-	}
-}
-
-func sendMessage(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.Type == discordgo.InteractionApplicationCommand {
-		cmdData := i.ApplicationCommandData()
-
-		if cmdData.Name == "send-message" {
-			var flag discordgo.MessageFlags
-			if !debug {
-				flag = discordgo.MessageFlagsEphemeral
-			}
-
-			message := cmdData.Options[0].StringValue()
-			var content string
-
-			bits := common.StringToBits(message)
-			
-			binaryString := ""
-
-			for i, b := range bits {
-				for _, bit := range b {
-					if bit {
-						binaryString += "1"
-					} else {
-						binaryString += "0"
-					}
-				}
-
-				if i < len(bits) - 1 {
-					binaryString += " "
-				}
-			}
-
-			content = fmt.Sprintf("you want to send `%s`. the bits are `%s`", message, binaryString)
-
-			err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-				Type: discordgo.InteractionResponseChannelMessageWithSource,
-				Data: &discordgo.InteractionResponseData{
-					Content: content,
-					Flags: flag,
-				},
-			})
-
-			checkNilErr(err)
-
-			ctx := SendContext{
-				ChannelID: i.ChannelID,
-				MentionUser: "1556872930091077752",
-				MentionRole: "1564075318115836085",
-				ReplyToID: "1558277324539957401",
-			}
-
-			for _, b := range bits {
-				props := common.EncodeFeatures(b, "yo")
-				SendCovertMessage(s, ctx, props)
-				time.Sleep(3 * time.Second)
-			}
-			
-			// type SendContext struct {
-			// 	ChannelID   string
-			// 	MentionUser string // user ID to mention when Mention is set
-			// 	MentionRole string // role ID to mention when MentionRole is set
-			// 	ReplyToID   string // message ID to reply to when Reply is set
-			// }
-		}
-
-	}
-}
-
-func SendCovertMessage(s *discordgo.Session, ctx SendContext, p common.CovertMsgProperties) error {
-	// ---- features that go on the initial message ----
-	content := p.Text
-	allowed := &discordgo.MessageAllowedMentions{}
-
-	if p.Mention {
-		content += fmt.Sprintf(" <@%s>", ctx.MentionUser)
-		allowed.Users = append(allowed.Users, ctx.MentionUser)
-	}
-	if p.MentionRole {
-		content += fmt.Sprintf(" <@&%s>", ctx.MentionRole)
-		allowed.Roles = append(allowed.Roles, ctx.MentionRole)
+	data := i.ApplicationCommandData()
+	if data.Name != "send-message" || len(data.Options) == 0 {
+		return
 	}
 
-	send := &discordgo.MessageSend{Content: content, AllowedMentions: allowed}
+	text := data.Options[0].StringValue()
 
-	if p.Attachment {
-		send.Files = []*discordgo.File{{
-			Name:        "note.txt",
-			ContentType: "text/plain",
-			Reader:      strings.NewReader("ok"), // tiny innocuous file
-		}}
-	}
-	if p.Reply {
-		send.Reference = &discordgo.MessageReference{
-			MessageID: ctx.ReplyToID,
-			ChannelID: ctx.ChannelID,
-		}
-	}
-
-	msg, err := s.ChannelMessageSendComplex(ctx.ChannelID, send)
+	// Convert the text into a frame
+	frame, err := common.BuildFrame([]byte(text))
 	if err != nil {
-		return fmt.Errorf("send: %w", err)
+		respond(s, i, "Cannot send message: "+err.Error())
+		return
 	}
 
-	// ---- features that require the message to already exist ----
-	if p.Edit {
-		// Must preserve content (mentions live in it!) and actually change something.
-		if _, err := s.ChannelMessageEdit(ctx.ChannelID, msg.ID, content+"."); err != nil {
-			return fmt.Errorf("edit: %w", err)
-		}
+	// Check if Alice is already sending something
+	if !sending.TryLock() {
+		respond(s, i, "Already sending a message.")
+		return
 	}
-	if p.React {
-		if err := s.MessageReactionAdd(ctx.ChannelID, msg.ID, "👍"); err != nil {
-			return fmt.Errorf("react: %w", err)
-		}
+	defer sending.Unlock()
+
+	// Convert each byte into two messages
+	messages := common.BytesToMessages(frame)
+
+	status := fmt.Sprintf(
+		"Sending %d bytes using %d Discord messages.",
+		len(text), len(messages),
+	)
+
+	if debug {
+		status += fmt.Sprintf("\nFrame: `% X`", frame)
 	}
-	if p.Thread {
-		if _, err := s.MessageThreadStartComplex(ctx.ChannelID, msg.ID, &discordgo.ThreadStart{
-			Name:                "re",
-			AutoArchiveDuration: 60,
-		}); err != nil {
-			return fmt.Errorf("thread: %w", err)
+
+	respond(s, i, status)
+
+	// Send all encoded messages
+	err = transmit(s, i.ChannelID, messages)
+	if err != nil {
+		log.Println("Transmission failed:", err)
+		followUp(s, i, "Failed to send message: "+err.Error())
+		return
+	}
+
+	log.Printf("Sent %d bytes using %d messages",
+		len(frame), len(messages))
+
+	followUp(s, i, "Message sent successfully.")
+}
+
+// Send each group of 4 bits as a Discord message
+func transmit(s *discordgo.Session, channelID string, messages [][common.BitsPerMsg]bool) error {
+	prevID := ""
+
+	for index, bits := range messages {
+		// Delay after the first message
+		if index > 0 {
+			time.Sleep(sendDelay)
 		}
+
+		// Pick random filler text
+		text := fillers[rand.IntN(len(fillers))]
+
+		// Convert bits into Discord message properties
+		properties := common.EncodeFeatures(bits, text)
+
+		// Send the message
+		sent, err := sendCovert(s, channelID, prevID, properties)
+		if err != nil {
+			return fmt.Errorf(
+				"failed to send message %d: %w",
+				index+1, err,
+			)
+		}
+
+		// Save message ID in case the next message is a reply
+		prevID = sent.ID
 	}
 
 	return nil
+}
+
+// Create a Discord message with the required features
+func sendCovert(s *discordgo.Session, channelID, prevID string, p common.CovertMsgProperties) (*discordgo.Message, error) {
+	message := &discordgo.MessageSend{
+		Content: p.Text,
+		AllowedMentions: &discordgo.MessageAllowedMentions{
+			Parse: []discordgo.AllowedMentionType{},
+		},
+	}
+
+	// Reply to the previous message
+	if p.Reply {
+		if prevID == "" {
+			return nil, fmt.Errorf("cannot reply without a previous message")
+		}
+
+		message.Reference = &discordgo.MessageReference{
+			MessageID: prevID,
+			ChannelID: channelID,
+		}
+	}
+
+	// Send without notifications
+	if p.Silent {
+		message.Flags |= discordgo.MessageFlagsSuppressNotifications
+	}
+
+	// Disable link embeds
+	if p.NoEmbeds {
+		message.Flags |= discordgo.MessageFlagsSuppressEmbeds
+	}
+
+	// Add an image attachment
+	if p.Attachment {
+		message.Files = []*discordgo.File{{
+			Name:        "image.png",
+			ContentType: "image/png",
+			Reader:      bytes.NewReader(attachmentPNG),
+		}}
+	}
+
+	return s.ChannelMessageSendComplex(channelID, message)
+}
+
+// Respond to the /send-message command
+func respond(s *discordgo.Session, i *discordgo.InteractionCreate, text string) {
+	err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: text,
+			Flags:   replyFlags(),
+		},
+	})
+
+	if err != nil {
+		log.Println("Failed to respond:", err)
+	}
+}
+
+// Send a follow-up after the transmission finishes
+func followUp(s *discordgo.Session, i *discordgo.InteractionCreate, text string) {
+	_, err := s.FollowupMessageCreate(i.Interaction, false, &discordgo.WebhookParams{
+		Content: text,
+		Flags:   replyFlags(),
+	})
+
+	if err != nil {
+		log.Println("Failed to send follow-up:", err)
+	}
+}
+
+// Decide if the response should be public or private
+func replyFlags() discordgo.MessageFlags {
+	if debug {
+		return 0
+	}
+
+	return discordgo.MessageFlagsEphemeral
+}
+
+// Generate a small PNG image for the attachment feature
+func makeAttachmentImage() []byte {
+	const size = 64
+
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+
+	// Create a simple gradient
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			img.Set(x, y, color.RGBA{
+				R: uint8(x * 4),
+				G: uint8(y * 4),
+				B: 160,
+				A: 255,
+			})
+		}
+	}
+
+	var buffer bytes.Buffer
+
+	err := png.Encode(&buffer, img)
+	if err != nil {
+		log.Fatal("Failed to create attachment:", err)
+	}
+
+	return buffer.Bytes()
+}
+
+// Read a required environment variable
+func requireEnv(name string) string {
+	value := os.Getenv(name)
+
+	if value == "" {
+		log.Fatalf("Missing environment variable: %s", name)
+	}
+
+	return value
 }
