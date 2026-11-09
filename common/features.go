@@ -44,23 +44,20 @@ package common
 
 import "github.com/bwmarrin/discordgo"
 
-const BitsPerChar = 7
+const BitsPerMsg = 4
 
 // CovertMsgProperties is everyhting Alice needs to assemble one covert message
 type CovertMsgProperties struct {
-	Text 		string // just text, no payload
+	Text string // visible filler text; carries no payload
 
-	Mention 	bool 
-	MentionRole bool
-	Attachment	bool
-	Reply		bool
-	Edit 		bool
-	React 		bool
-	Thread		bool
+	Reply      bool // reply to Alice's previous covert message
+	Silent     bool // set MessageFlagsSuppressNotifications ("@silent")
+	NoEmbeds   bool // set MessageFlagsSuppressEmbeds
+	Attachment bool // attach a small image
 }
 
 type Feature struct {
-	Name	string 
+	Name   string
 	Encode func(spec *CovertMsgProperties, bit bool)
 	Detect func(m *discordgo.Message) bool
 }
@@ -68,64 +65,49 @@ type Feature struct {
 // list of all 7 features
 var Registry = []Feature{
 	{
-		Name:   "user_mention",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.Mention = bit },
-		Detect: func(m *discordgo.Message) bool { return len(m.Mentions) > 0 },
-	},
-	{
-		Name:   "role_mention",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.MentionRole = bit },
-		Detect: func(m *discordgo.Message) bool { return len(m.MentionRoles) > 0 },
-	},
-	{
-		Name:   "attachment",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.Attachment = bit },
-		Detect: func(m *discordgo.Message) bool { return len(m.Attachments) > 0 },
-	},
-	{
 		Name:   "reply",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.Reply = bit },
+		Encode: func(p *CovertMsgProperties, bit bool) { p.Reply = bit },
 		Detect: func(m *discordgo.Message) bool { return m.MessageReference != nil },
 	},
 	{
-		Name:   "edited",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.Edit = bit },
-		Detect: func(m *discordgo.Message) bool { return m.EditedTimestamp != nil },
+		Name:   "silent",
+		Encode: func(p *CovertMsgProperties, bit bool) { p.Silent = bit },
+		Detect: func(m *discordgo.Message) bool {
+			return m.Flags&discordgo.MessageFlagsSuppressNotifications != 0
+		},
 	},
 	{
-		Name:   "reaction",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.React = bit },
-		Detect: func(m *discordgo.Message) bool { return len(m.Reactions) > 0 },
+		Name:   "no_embeds",
+		Encode: func(p *CovertMsgProperties, bit bool) { p.NoEmbeds = bit },
+		Detect: func(m *discordgo.Message) bool {
+			return m.Flags&discordgo.MessageFlagsSuppressEmbeds != 0
+		},
 	},
 	{
-		Name:   "thread",
-		Encode: func(s *CovertMsgProperties, bit bool) { s.Thread = bit },
-		Detect: func(m *discordgo.Message) bool { return m.Thread != nil },
+		Name:   "attachment",
+		Encode: func(p *CovertMsgProperties, bit bool) { p.Attachment = bit },
+		Detect: func(m *discordgo.Message) bool { return len(m.Attachments) > 0 },
 	},
 }
 
 // gets an array of 7 bits and a text of a message
 // returns CovertMsgProperties of specs to be enabled
-func EncodeFeatures(bits [BitsPerChar]bool, text string) CovertMsgProperties {
-	spec := CovertMsgProperties{Text: text} // declare an object
-	// parces over Registry to get a filed and 
-	// enables it based on the bit in the array
+func EncodeFeatures(bits [BitsPerMsg]bool, text string) CovertMsgProperties {
+	p := CovertMsgProperties{Text: text}
 	for i, f := range Registry {
-		f.Encode(&spec, bits[i])
+		f.Encode(&p, bits[i])
 	}
-	return spec
+	return p
 }
 
-// opposite of EncodeFeatures
-// retuns an array of bits decoded based on the features
-func DecodeFeatures(m *discordgo.Message) [BitsPerChar]bool {
-	var bits [BitsPerChar]bool
+// DecodeFeatures reads one message's bits back from its features.
+func DecodeFeatures(m *discordgo.Message) [BitsPerMsg]bool {
+	var bits [BitsPerMsg]bool
 	for i, f := range Registry {
 		bits[i] = f.Detect(m)
 	}
 	return bits
 }
-
 
 // NOTE: THIS IS A DIFFERENT WAY OF ADDING THE FEATURES TO A MESSAGE, NOT DOING THIS FOR NOW. POSSIBLY IN FUTURE SO THAT IT'S MORE DYNAMIC
 // all of these funcs below will be called by alice when alice/sender wants to send the message and needs to add the features
