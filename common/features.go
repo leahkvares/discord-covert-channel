@@ -50,10 +50,10 @@ const BitsPerMsg = 4
 type CovertMsgProperties struct {
 	Text string // visible filler text; carries no payload
 
-	Reply      bool // reply to Alice's previous covert message
-	Silent     bool // set MessageFlagsSuppressNotifications ("@silent")
-	NoEmbeds   bool // set MessageFlagsSuppressEmbeds
-	Attachment bool // attach a small image
+	Reply    bool // reply to Alice's previous covert message
+	Silent   bool // set MessageFlagsSuppressNotifications ("@silent")
+	NoEmbeds bool // set MessageFlagsSuppressEmbeds
+	React    bool // attach a small image
 }
 
 type Feature struct {
@@ -84,9 +84,9 @@ var Registry = []Feature{
 		},
 	},
 	{
-		Name:   "attachment",
-		Encode: func(p *CovertMsgProperties, bit bool) { p.Attachment = bit },
-		Detect: func(m *discordgo.Message) bool { return len(m.Attachments) > 0 },
+		Name:   "react",
+		Encode: func(p *CovertMsgProperties, bit bool) { p.React = bit },
+		Detect: func(m *discordgo.Message) bool { return len(m.Reactions) > 0 },
 	},
 }
 
@@ -108,38 +108,3 @@ func DecodeFeatures(m *discordgo.Message) [BitsPerMsg]bool {
 	}
 	return bits
 }
-
-// NOTE: THIS IS A DIFFERENT WAY OF ADDING THE FEATURES TO A MESSAGE, NOT DOING THIS FOR NOW. POSSIBLY IN FUTURE SO THAT IT'S MORE DYNAMIC
-// all of these funcs below will be called by alice when alice/sender wants to send the message and needs to add the features
-// to that message
-
-// func MentionUser(m string, user) {
-// 	// do the actual thing that the function says
-// 	// return success/fail
-// }
-
-// func MentionRole(message, role) {
-// 	// return the id of the role to add to the discord message
-// }
-
-// func AttachAttachment(message, attachment) {
-// 	// idk what this would return
-// }
-
-// func ReplyToMessage(message) {
-// 	// do the actual thing that the function says
-// 	// return success/fail
-// }
-
-// func EditMessage(message) {
-// 	// do the actual thing that the function says
-// 	// edit the message and add a space or something to make it edited
-// 	// return success/fail
-// }
-
-// func ReactToMessage(message, reaction) {
-// 	// do the actual thing that the function says
-// 	// return success/fail
-// }
-
-// func StartThreadToMessage(message) {}

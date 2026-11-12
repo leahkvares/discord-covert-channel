@@ -93,6 +93,45 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate, aliceID
 	}
 }
 
+// checks the users who reacted with each emoji and compares their IDs with aliceID.
+func reactedByAlice(s *discordgo.Session, msg *discordgo.Message, aliceID string) (bool, error) {
+	for _, reaction := range msg.Reactions {
+		if reaction == nil || reaction.Emoji == nil {
+			continue
+		}
+
+		emoji := reaction.Emoji.Name
+		// Support custom Discord emojis
+		if reaction.Emoji.ID != "" {
+			emoji += ":" + reaction.Emoji.ID
+		}
+		after := ""
+		for {
+			users, err := s.MessageReactions(
+				msg.ChannelID,
+				msg.ID,
+				emoji,
+				100,
+				"",
+				after,
+			)
+			if err != nil {
+				return false, err
+			}
+			for _, user := range users {
+				if user.ID == aliceID {
+					return true, nil
+				}
+			}
+			if len(users) < 100 {
+				break
+			}
+			after = users[len(users)-1].ID
+		}
+	}
+	return false, nil
+}
+
 // Get channel messages and try to decode Alice's transmissions
 func decodeChannel(s *discordgo.Session, channelID, aliceID string) (string, error) {
 	history, err := fetchHistory(s, channelID, historyLimit)
@@ -104,6 +143,11 @@ func decodeChannel(s *discordgo.Session, channelID, aliceID string) (string, err
 	for _, msg := range history {
 		if isCovert(msg, aliceID) {
 			bits := common.DecodeFeatures(msg)
+			// Override reaction bit: only Alice's reactions count
+			bits[3], err = reactedByAlice(s, msg, aliceID)
+			if err != nil {
+				return "", fmt.Errorf("checking reactions on message %s: %w", msg.ID, err)
+			}
 			messages = append(messages, bits)
 		}
 	}

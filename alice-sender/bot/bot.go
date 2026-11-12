@@ -1,11 +1,7 @@
 package bot
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
 	"math/rand/v2"
 	"os"
@@ -45,9 +41,6 @@ var sendCommand = &discordgo.ApplicationCommand{
 
 // Prevent multiple transmissions at the same time
 var sending sync.Mutex
-
-// Image used when the attachment bit is enabled
-var attachmentPNG = makeAttachmentImage()
 
 // Start Alice and wait for commands
 func Run() {
@@ -198,16 +191,23 @@ func sendCovert(s *discordgo.Session, channelID, prevID string, p common.CovertM
 		message.Flags |= discordgo.MessageFlagsSuppressEmbeds
 	}
 
-	// Add an image attachment
-	if p.Attachment {
-		message.Files = []*discordgo.File{{
-			Name:        "image.png",
-			ContentType: "image/png",
-			Reader:      bytes.NewReader(attachmentPNG),
-		}}
+	// Send the message first
+	sent, err := s.ChannelMessageSendComplex(channelID, message)
+	if err != nil {
+		return nil, err
 	}
 
-	return s.ChannelMessageSendComplex(channelID, message)
+	// Add a random reaction
+	if p.React {
+		reactions := []string{"👍", "😂", "❤️", "🔥", "💀", "👀", "🎉"}
+
+		emoji := reactions[rand.IntN(len(reactions))]
+		if err := s.MessageReactionAdd(sent.ChannelID, sent.ID, emoji); err != nil {
+			return sent, err
+		}
+	}
+
+	return sent, nil
 }
 
 // Respond to the /send-message command
@@ -244,34 +244,6 @@ func replyFlags() discordgo.MessageFlags {
 	}
 
 	return discordgo.MessageFlagsEphemeral
-}
-
-// Generate a small PNG image for the attachment feature
-func makeAttachmentImage() []byte {
-	const size = 64
-
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-
-	// Create a simple gradient
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			img.Set(x, y, color.RGBA{
-				R: uint8(x * 4),
-				G: uint8(y * 4),
-				B: 160,
-				A: 255,
-			})
-		}
-	}
-
-	var buffer bytes.Buffer
-
-	err := png.Encode(&buffer, img)
-	if err != nil {
-		log.Fatal("Failed to create attachment:", err)
-	}
-
-	return buffer.Bytes()
 }
 
 // Read a required environment variable
