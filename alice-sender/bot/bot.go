@@ -18,7 +18,7 @@ import (
 var debug = true
 
 // Delay between messages to avoid rate limiting
-const sendDelay = time.Second
+const sendDelay = 2 * time.Second
 
 // Random text for Discord messages
 var fillers = []string{
