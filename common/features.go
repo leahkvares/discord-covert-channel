@@ -1,52 +1,34 @@
 package common
 
-// features.go — the single source of truth for the bit <-> feature mapping.
+// This file is the bit <-> feature mapping.
 //
-// The mapping is defined ONCE, as an ordered list. Alice walks it in order to
-// build an outgoing message; Bob walks the SAME list in the SAME order to read
-// the bits back. Because both sides iterate one shared slice, the bit order can
-// never silently disagree between the two bots.
+// Every covert message carries 4 bits, one per feature, most significant
+// bit first:
 //
-// Bit order (MSB -> LSB), 7 features after dropping "link embed":
-//   bit 0 (MSB)  user mention?
-//   bit 1        role mention?
-//   bit 2        attachment?
-//   bit 3        is reply?
-//   bit 4        edited?
-//   bit 5        reaction?
-//   bit 6 (LSB)  thread?
+//	bit 0 (8)  reply      it's a reply to Alice's previous covert message
+//	bit 1 (4)  silent     it was sent with @silent
+//	bit 2 (2)  no_embeds  it was sent with link embeds suppressed
+//	bit 3 (1)  react      Alice reacted to it
 //
-// Planned types (no code yet — placeholders):
+// Alice walks Registry to decide how to send each message, and Bob walks the
+// same Registry to read the bits back, so the order of Registry IS the wire
+// format. Reorder it and both bots change together, but anything sent before
+// the change won't decode anymore.
 //
-//   type CovertMsgProperties struct { ... }
-//       What Alice needs to assemble before sending: whether to add a mention,
-//       attach a file, send as a reply, edit afterwards, react afterwards,
-//       create a thread, plus the innocuous visible text ("lol", "ok", ...).
+// The visible text of a message never carries any data. It's just filler.
 //
-//   type Feature struct {
-//       Name   string
-//       Encode func(spec *CovertMsgProperties, bit bool)       // Alice: set the feature
-//       Detect func(m *discordgo.Message) bool          // Bob: read the bit back
-//   }
-//
-//   var Registry = []Feature{ ... 7 entries, in the bit order above ... }
-//
-// Detect operates on a SETTLED *discordgo.Message — the final state of the
-// message after all edits/reactions/threads have been applied. In the primary
-// "decode later" model (see protocol.go) Bob gets that settled object straight
-// from a REST history fetch, so all 7 bits are readable from one object:
-//     user mention -> .Mentions        role mention -> .MentionRoles
-//     attachment   -> .Attachments     is reply     -> .MessageReference
-//     edited       -> .EditedTimestamp reaction     -> .Reactions
-//     thread       -> .Thread (or list threads)
-// The same Detect functions also work for an optional live mode, where a
-// settling window first lets a gateway message settle before decoding.
+// Detect is meant to run on a settled message, the way Bob gets it from a
+// REST history fetch after Alice is done. By then the reaction (which Alice
+// adds after sending) is already on the message.
 
 import "github.com/bwmarrin/discordgo"
 
+// BitsPerMsg is how many bits a single Discord message carries, one per entry
+// in Registry. Two messages make one byte.
 const BitsPerMsg = 4
 
-// CovertMsgProperties is everyhting Alice needs to assemble one covert message
+// CovertMsgProperties is everything Alice needs to send one covert message:
+// the filler text, plus which features to turn on.
 type CovertMsgProperties struct {
 	Text string // visible filler text; carries no payload
 
@@ -56,13 +38,15 @@ type CovertMsgProperties struct {
 	React    bool // attach a small image
 }
 
+// Feature ties one bit to one message property. Encode is Alice's half (turn
+// the property on or off), Detect is Bob's half (is the property there?).
 type Feature struct {
 	Name   string
 	Encode func(spec *CovertMsgProperties, bit bool)
 	Detect func(m *discordgo.Message) bool
 }
 
-// list of all 7 features
+// Registry lists the features in bit order, MSB first. It must have exactly BitsPerMsg entries.
 var Registry = []Feature{
 	{
 		Name:   "reply",
@@ -83,6 +67,9 @@ var Registry = []Feature{
 			return m.Flags&discordgo.MessageFlagsSuppressEmbeds != 0
 		},
 	},
+	// Anyone in the channel can react to a message, so Bob doesn't trust this
+	// Detect on its own. He swaps in his own check that the reaction is
+	// actually Alice's (reactedByAlice in bob-receiver).
 	{
 		Name:   "react",
 		Encode: func(p *CovertMsgProperties, bit bool) { p.React = bit },
@@ -90,8 +77,9 @@ var Registry = []Feature{
 	},
 }
 
-// gets an array of 7 bits and a text of a message
-// returns CovertMsgProperties of specs to be enabled
+// EncodeFeatures takes the 4 bits for one message plus its filler text, and
+// returns the CovertMsgProperties Alice should send it with: one feature
+// turned on for every bit that's set.
 func EncodeFeatures(bits [BitsPerMsg]bool, text string) CovertMsgProperties {
 	p := CovertMsgProperties{Text: text}
 	for i, f := range Registry {
@@ -100,7 +88,8 @@ func EncodeFeatures(bits [BitsPerMsg]bool, text string) CovertMsgProperties {
 	return p
 }
 
-// DecodeFeatures reads one message's bits back from its features.
+// DecodeFeatures reads one message's bits back from its features. It's the
+// mirror image of EncodeFeatures.
 func DecodeFeatures(m *discordgo.Message) [BitsPerMsg]bool {
 	var bits [BitsPerMsg]bool
 	for i, f := range Registry {

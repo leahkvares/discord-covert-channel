@@ -53,7 +53,7 @@ so Alice wraps it in a frame:
   messages, the checksum won't match and Bob reports a broken frame instead of
   printing garbage.
 
-A secret of n characters costs 2 x (n + 3) Discord messages, so "hello" is 16
+A secret of n characters costs `2 x (n + 3)` Discord messages, so "hello" is 16
 messages. Alice waits 2 seconds between messages to stay under Discord's rate
 limits, which puts "hello" at a bit over 30 seconds.
 
@@ -90,8 +90,7 @@ for Alice and one for Bob.
 2. Invite both bots to your server with the `bot` and `applications.commands`
    scopes. In the channel you plan to use, Alice needs Send Messages, Add
    Reactions and Read Message History. Bob needs View Channel and Read Message
-   History. Neither bot needs any privileged intents, since Bob never looks at
-   message text.
+   History. 
 3. Copy `.env.example` to `.env` and fill it in:
 
    | Variable        | What it is |

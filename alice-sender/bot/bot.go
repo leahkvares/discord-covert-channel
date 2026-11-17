@@ -15,10 +15,12 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// debug makes Alice's replies to /send-message public and adds the raw frame
+// bytes in hex. Used for demo and testing purposes
 var debug = true
 
 // Delay between messages to avoid rate limiting
-const sendDelay = 2 * time.Second
+const sendDelay = time.Second
 
 // Random text for Discord messages
 var fillers = []string{
@@ -111,7 +113,8 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if debug {
 		status += fmt.Sprintf("\nFrame: `% X`", frame)
 	}
-
+	// Discord wants an answer within 3 seconds and sending takes way longer
+	// than that, so reply now and report the result in a follow-up
 	respond(s, i, status)
 
 	// Send all encoded messages
@@ -128,7 +131,9 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	followUp(s, i, "Message sent successfully.")
 }
 
-// Send each group of 4 bits as a Discord message
+// Posts one covert message for each entry in messages, waiting
+// sendDelay between them. It remembers the last message it sent so the reply
+// feature has something to reply to
 func transmit(s *discordgo.Session, channelID string, messages [][common.BitsPerMsg]bool) error {
 	prevID := ""
 
@@ -160,7 +165,9 @@ func transmit(s *discordgo.Session, channelID string, messages [][common.BitsPer
 	return nil
 }
 
-// Create a Discord message with the required features
+// Sends a single covert message with the features in p turned on.
+// Reply, silent and no-embeds are all part of the send itself, but the reaction
+// has to be added afterwards with a second API call
 func sendCovert(s *discordgo.Session, channelID, prevID string, p common.CovertMsgProperties) (*discordgo.Message, error) {
 	message := &discordgo.MessageSend{
 		Content: p.Text,
@@ -237,7 +244,7 @@ func followUp(s *discordgo.Session, i *discordgo.InteractionCreate, text string)
 	}
 }
 
-// Decide if the response should be public or private
+// Returns the flags for Alice's replies: ephemeral, unless debug is on
 func replyFlags() discordgo.MessageFlags {
 	if debug {
 		return 0

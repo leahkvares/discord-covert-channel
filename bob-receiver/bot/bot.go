@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	historyLimit = 1000 // Max number of messages to check
-	maxShown     = 5    // Max number of decoded messages to display
+	historyLimit = 1000 // how many messages back to look
+	maxShown     = 5    // only show this many of the latest transmissions
 )
 
-// Discord command for decoding messages
+// decode-message slash command, it takes no options and
+// always decodes the channel it's used in
 var decodeCommand = &discordgo.ApplicationCommand{
 	Name:        "decode-message",
 	Description: "Decode secret messages sent by Alice",
@@ -101,11 +102,12 @@ func reactedByAlice(s *discordgo.Session, msg *discordgo.Message, aliceID string
 		}
 
 		emoji := reaction.Emoji.Name
-		// Support custom Discord emojis
+		// Custom emojis have to be passed as name:id
 		if reaction.Emoji.ID != "" {
 			emoji += ":" + reaction.Emoji.ID
 		}
 		after := ""
+		// Discord hands out reactors 100 at a time
 		for {
 			users, err := s.MessageReactions(
 				msg.ChannelID,
@@ -123,6 +125,7 @@ func reactedByAlice(s *discordgo.Session, msg *discordgo.Message, aliceID string
 					return true, nil
 				}
 			}
+			// A page that isn't full means that was the last one
 			if len(users) < 100 {
 				break
 			}
@@ -132,7 +135,8 @@ func reactedByAlice(s *discordgo.Session, msg *discordgo.Message, aliceID string
 	return false, nil
 }
 
-// Get channel messages and try to decode Alice's transmissions
+// fetch the history, keep Alice's 
+// messages, read their bits, find frames, and turn it all into a report
 func decodeChannel(s *discordgo.Session, channelID, aliceID string) (string, error) {
 	history, err := fetchHistory(s, channelID, historyLimit)
 	if err != nil {

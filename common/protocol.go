@@ -2,9 +2,13 @@ package common
 
 import "fmt"
 
-// Frame structure:
-// [SYNC 0x01] [Payload] [END 0x03] [CRC-8]
-// Each byte is sent using two Discord messages
+// A transmission looks like this, one byte at a time:
+//
+//	0x01 | payload ... | 0x03 | CRC-8
+//	SYNC                 END    checksum
+//
+// Every byte is split into two 4-bit halves and each half is one Discord
+// message, so a payload of n bytes costs 2*(n+3) messages.
 
 const (
 	Sync0 byte = 0x01
@@ -66,7 +70,7 @@ func ValidatePayload(payload []byte) error {
 		return fmt.Errorf("message is too long: %d bytes (max %d)",
 			len(payload), MaxPayload)
 	}
-	// Control characters are not allowed
+	// Anything below 0x20 could be mistaken for a marker
 	for i, b := range payload {
 		if b < 0x20 {
 			return fmt.Errorf("invalid character at byte %d (0x%02X)", i, b)
@@ -75,7 +79,8 @@ func ValidatePayload(payload []byte) error {
 	return nil
 }
 
-// Create a frame with SYNC, payload, END, and checksum
+// Wraps payload as SYNC, payload, END, CRC-8. The checksum only
+// covers the payload itself, not the markers
 func BuildFrame(payload []byte) ([]byte, error) {
 	if err := ValidatePayload(payload); err != nil {
 		return nil, err
@@ -99,23 +104,27 @@ func BytesToMessages(data []byte) [][BitsPerMsg]bool {
 	return messages
 }
 
-// Stores the result of a decoded transmission
+// Frame is one transmission Bob found. When OK is false ->
+// Payload holds whatever was read before things went wrong
+// and Problem says what went wrong
 type Frame struct {
 	Payload string
 	OK      bool
 	Problem string
 }
 
-// Find and decode frames from the received messages
+// Takes the bits of every message Alice sent, oldest first, and
+// pulls out every frame it can find. Broken frames come back too (with OK set
+// to false), so Bob can say what went wrong instead of just staying quiet.
 func ParseFrames(messages [][BitsPerMsg]bool) []Frame {
 	var nibbles []byte
-	// Convert each message's bits into a nibble
+	// One message = one nibble
 	for _, bits := range messages {
 		nibbles = append(nibbles, BitsToNibble(bits))
 	}
 	var frames []Frame
 
-	// Search for the SYNC marker
+	// Slide along one nibble at a time looking for SYNC
 	for i := 0; i+len(syncNibbles) <= len(nibbles); {
 		if !syncAt(nibbles, i) {
 			i++
@@ -126,6 +135,8 @@ func ParseFrames(messages [][BitsPerMsg]bool) []Frame {
 			nibbles, i+len(syncNibbles),
 		)
 		frames = append(frames, frame)
+		// If we made it to END, skip the whole frame. If not, that SYNC
+		// might have been a false start, so just move on by one nibble.
 		if foundEnd {
 			i = next
 		} else {
@@ -199,7 +210,8 @@ func badFrame(payload []byte, problem string) Frame {
 	}
 }
 
-// Combine two nibbles into one byte
+// Joins the nibbles at pos and pos+1 back into a byte. The bool is
+// false if the messages ran out first
 func byteAt(nibbles []byte, pos int) (byte, bool) {
 	if pos+1 >= len(nibbles) {
 		return 0, false

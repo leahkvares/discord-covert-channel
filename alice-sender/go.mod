@@ -2,10 +2,9 @@ module alice-sender
 
 go 1.27.2
 
-// When this bot imports the shared module (import "common"), add:
-//     require common v0.0.0
-// It resolves locally via ../go.work (no publishing needed).
-// Run `go work sync` / `go mod tidy` after adding the first import.
+// This bot imports the shared "common" module, which isn't published
+// anywhere. It resolves through ../go.work, so run go commands from the
+// repo root.
 
 require (
 	github.com/bwmarrin/discordgo v0.29.0 // indirect
