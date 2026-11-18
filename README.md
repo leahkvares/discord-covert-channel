@@ -9,7 +9,8 @@ associated with the message are what is used by this covert channel. These featu
 - Whether the message is a reply,
 - Did it go out as `@silent`,
 - Were link embeds turned off, or
-- Is there an emoji reaction attached to it
+- Is there an emoji reaction attached to it.
+
 The receiver (Bob) reads those four binary properties back from the channel history and
 rebuilds the original text that the covert channel is intended to transmit.
 
