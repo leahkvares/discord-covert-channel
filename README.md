@@ -9,6 +9,28 @@ go out as `@silent`, were link embeds turned off, did Alice react to it. Bob rea
 those four yes/no properties back from the channel history and rebuilds the
 original text.
 
+## Codebase Structure
+
+├── alice-sender
+│   ├── bot
+│   │   └── bot.go
+│   ├── go.mod
+│   ├── go.sum
+│   └── main.go
+├── bob-receiver
+│   ├── bot
+│   │   └── bot.go
+│   ├── go.mod
+│   ├── go.sum
+│   └── main.go
+├── common
+│   ├── features.go
+│   ├── go.mod
+│   ├── go.sum
+│   └── protocol.go
+├── go.work
+└── README.md
+
 ## How it works
 
 Each message Alice sends carries 4 bits, so one byte of the secret takes two
