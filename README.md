@@ -3,11 +3,12 @@
 A covert channel over Discord: one bot hides a text message in the way it sends
 ordinary chat messages, and a second bot reads the channel history to recover it.
 
-Alice posts a run of boring chat messages ("lol", "ok", "bruh", ...). The words
-don't matter. What matters is how each message was sent: is it a reply, did it
-go out as `@silent`, were link embeds turned off, did Alice react to it. Bob reads
-those four yes/no properties back from the channel history and rebuilds the
-original text.
+Alice posts a sequence of nondescript chat messages ("lol", "ok", "bruh", ...). The
+contents of her messages don't matter. What matters is how each message was sent: 
+is it a reply, did it go out as `@silent`, were link embeds turned off, or is there 
+an emoji reaction attached  to that message. Bob reads those four binary properties 
+back from the channel history and rebuilds the original text that the covert channel
+is intended to transmit.
 
 ## Codebase Structure
 ```
