@@ -10,7 +10,7 @@ those four yes/no properties back from the channel history and rebuilds the
 original text.
 
 ## Codebase Structure
-
+```
 ├── alice-sender
 │   ├── bot
 │   │   └── bot.go
@@ -30,6 +30,7 @@ original text.
 │   └── protocol.go
 ├── go.work
 └── README.md
+```
 
 ## How it works
 
