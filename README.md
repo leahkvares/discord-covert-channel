@@ -4,11 +4,14 @@ A covert channel over Discord: one bot hides a text message in the way it sends
 ordinary chat messages, and a second bot reads the channel history to recover it.
 
 Alice posts a sequence of nondescript chat messages ("lol", "ok", "bruh", ...). The
-contents of her messages don't matter. What matters is how each message was sent: 
-is it a reply, did it go out as `@silent`, were link embeds turned off, or is there 
-an emoji reaction attached  to that message. Bob reads those four binary properties 
-back from the channel history and rebuilds the original text that the covert channel
-is intended to transmit.
+contents of the sender's messages don't matter, but rather the extra attributes (features)
+associated with the message are what is used by this covert channel. These features include:
+- Whether the message is a reply,
+- Did it go out as `@silent`,
+- Were link embeds turned off, or
+- Is there an emoji reaction attached to it
+The receiver (Bob) reads those four binary properties back from the channel history and
+rebuilds the original text that the covert channel is intended to transmit.
 
 ## Codebase Structure
 ```
@@ -163,12 +166,11 @@ off for a cleaner demo.
 
 ## Limitations
 
-- It's slow on purpose: about 4 seconds per character with the current delay.
-- Alice handles one transmission at a time. A second `/send-message` while she's
-  busy gets turned away.
-- Secrets are capped at 100 bytes, and Bob only looks back 1000 messages.
-- There's no acknowledgment. Alice sends and forgets, so if a frame arrives
-  broken, the only fix is to send it again.
-- Each message on its own looks normal, but the pattern doesn't. Anyone paying
-  attention will notice one account posting "lol" every two seconds and
-  reacting to its own messages.
+- Sending messages takes time (about 4 seconds per character) in order to seem less 
+suspicious, but this can cause long message transmission times.
+- Alice handles one transmission at a time, meaning that attempting to use `/send-message`
+a second time while Alice is still sending is not permitted.
+- In order to prevent long processing times, secrets are capped at 100 bytes, and Bob only parses the most recent 1000 messages sent in the Discord channel.
+- Alice never acknowledges that a message was sent, so a lost message does not get re-transmitted.
+- The current set of message content choices can be suspicious in large quantities. This is a
+limitation of a non-context-aware message for the proof of concept. 
